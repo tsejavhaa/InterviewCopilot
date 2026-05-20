@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0" >
+  <meta name="theme-color" content="#0b0e17">
+  <title>Interview Copilot</title>
+  <script>
+    (function() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('interviewai_settings') || '{}');
+        const theme = saved.themeMode === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = theme;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#eef4fb' : '#0b0e17');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body> 
+<!-- Profile Button - Fixed position, top bar -->
+<div id="top-profile-bar" class="top-profile-bar">
+    <span class="top-profile-title">🎯 Interview Copilot</span>
+    <button id="btn-profile" class="top-profile-btn" onclick="toggleProfileModal()">
+        👤 Profile
+    </button>
+</div>
+
+<!-- Spacer to push content below the top bar -->
+<div id="top-bar-spacer" style="height: 48px;"></div>
+
+<!-- Profile Modal -->
+<div id="profile-modal" class="modal-overlay" style="display:none;">
+    <div class="profile-modal-panel">
+        <div class="profile-modal-header">
+            <h2 class="profile-modal-title">👤 Interview Profile</h2>
+            <button class="profile-close" onclick="toggleProfileModal()">✕</button>
+        </div>
+        
+        <p class="profile-hint">
+            This helps the AI generate authentic answers using your real experience.
+        </p>
+
+        <label class="profile-label">Full Name</label>
+        <input type="text" id="profile-name" class="profile-field" placeholder="e.g., John Smith">
+
+        <label class="profile-label">Key Skills</label>
+        <textarea id="profile-skills" class="profile-field" rows="2" placeholder="e.g., Python, React, Team Leadership"></textarea>
+
+        <label class="profile-label">Experience</label>
+        <textarea id="profile-experience" class="profile-field" rows="3" placeholder="e.g., 5 years in software development, led team of 4..."></textarea>
+
+        <label class="profile-label">Key Projects</label>
+        <textarea id="profile-projects" class="profile-field" rows="3" placeholder="e.g., Built dashboard that reduced reporting time by 40%"></textarea>
+
+        <label class="profile-label">Role / Job Context</label>
+        <textarea id="profile-job_context" class="profile-field" rows="2" placeholder="e.g., AI Engineer building LLM products for enterprise users"></textarea>
+
+        <label class="profile-label">Additional Context</label>
+        <textarea id="profile-context" class="profile-field" rows="2" placeholder="e.g., Career changer from finance to tech"></textarea>
+
+        <div class="profile-actions">
+            <button class="btn btn-primary profile-save-btn" onclick="saveProfile()">💾 Save Profile</button>
+            <button class="btn profile-cancel-btn" onclick="toggleProfileModal()">Cancel</button>
+        </div>
+    </div>
+</div>    
+  
+<div id="app-wrapper">
+    <!-- ── Header ──────────────────────────────────────────── -->
+    
+  <header>
+    <div class="header-brand">
+      <span class="brand-dot"></span>
+      Interview Copilot
+    </div>
+    <nav>
+      <a href="/" class="active">Interview</a>
+      <a href="/history">History</a>
+      <a href="#" onclick="toggleSettingsModal(); return false;">⚙ Settings</a>
+    </nav>    
+  </header>
+
+  <!-- ── Main ────────────────────────────────────────────── -->
+  <main id="app-main">
+
+    <!-- Step Progress -->
+    <div class="step-progress">
+      <div class="step-node active" data-step="1">
+        <div class="step-node-circle">01</div>
+        <div class="step-node-label">Question</div>
+      </div>
+      <div class="step-connector" data-after="1"></div>
+      <div class="step-node" data-step="2">
+        <div class="step-node-circle">02</div>
+        <div class="step-node-label">Practice</div>
+      </div>
+      <div class="step-connector" data-after="2"></div>
+      <div class="step-node" data-step="3">
+        <div class="step-node-circle">03</div>
+        <div class="step-node-label">Results</div>
+      </div>
+    </div>
+
+    <!-- Finish bar: only visible during Practice (body.practicing) -->
+    <div id="practice-finish-bar">
+      <button onclick="stopAnswering()" id="btn-finish-top">■ Finish Reading</button>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════
+         VIEW 1 — RECORD QUESTION
+    ══════════════════════════════════════════════════ -->
+    <div id="view-record">
+
+      <!-- Record Card -->
+      <div class="card">
+        <div class="card-title">Capture the Question</div>
+        <div class="card-sub">Press record, then let the interviewer ask their question. The app transcribes it for you.</div>
+
+        <!-- Mic Zone -->
+        <div class="mic-zone">
+          <button id="btn-record" class="btn-mic" onclick="startRecording()" aria-label="Record question">
+            <!-- Mic Icon -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="12" rx="3"/>
+              <path d="M5 10a7 7 0 0 0 14 0"/>
+              <line x1="12" y1="19" x2="12" y2="22"/>
+              <line x1="8" y1="22" x2="16" y2="22"/>
+            </svg>
+          </button>
+          <p id="mic-hint" class="mic-hint">Tap to start listening</p>
+        </div>
+
+        <!-- Live Transcript -->
+        <div id="transcript-box" class="transcript-box hidden">
+          <p id="transcript-placeholder" class="transcript-placeholder">Speak now — the question will appear here…</p>
+          <p id="final-text" class="final"></p>
+          <p id="interim-text" class="interim"></p>
+        </div>
+
+        <!-- Controls -->
+        <div id="question-controls" class="hidden" style="display:flex; gap:10px; margin-top:16px;">
+          <button class="btn btn-ghost" onclick="rerecordQuestion()" style="flex:1">
+            ↺ Re-record
+          </button>
+          <button id="btn-generate" class="btn btn-primary" onclick="generateAndPractice()" style="flex:2">
+            Generate Answer →
+          </button>
+        </div>
+      </div>
+
+      <!-- Tip -->
+      <p style="text-align:center; font-size:12px; color:var(--text-dim); margin-top:8px;">
+        💡 Works best on Chrome — allow microphone when prompted
+      </p>
+    </div>
+
+
+
+
+    <!-- ══════════════════════════════════════════════════
+         VIEW 2 — PRACTICE (full-screen reading + analysis)
+    ══════════════════════════════════════════════════ -->
+    <div id="view-answer" class="hidden" style="margin: 0 -16px;">
+      <div id="answering-view">
+
+        <!-- Loading overlay — shown while generateAndPractice() fetches the answer -->
+        <div id="practice-loading-overlay" class="hidden">
+          <div class="practice-loading-inner">
+            <div class="spinner"></div>
+            <p>Generating your answer…</p>
+          </div>
+        </div>
+
+        <!-- Scrollable answer reading zone -->
+        <div id="answer-reading-zone">
+          <p class="reading-question hidden" id="practice-question">
+            <span style="letter-spacing:0.5px">QUESTION — </span>
+            <span class="reading-question-text" id="reading-question-text"></span>
+          </p>
+          <div id="answer-reading-text"></div>
+        </div>
+
+        <!-- Bottom metrics + controls bar -->
+        <div id="answering-bar">
+          <div class="metrics-row">
+            <div class="metric-chip">
+              <span class="val" id="live-wpm">—</span>
+              <span class="lbl">WPM</span>
+            </div>
+            <div class="metric-chip" id="filler-chip">
+              <span class="val" id="live-fillers">0</span>
+              <span class="lbl">Fillers</span>
+            </div>
+            <div class="metric-chip">
+              <span class="val" id="live-timer">0:00</span>
+              <span class="lbl">Time</span>
+            </div>
+            <div class="metric-chip" style="flex:0.6">
+              <span class="speech-indicator" id="speech-ind"></span>
+              <span class="lbl" style="margin-top:4px">Mic</span>
+            </div>
+          </div>
+          <div class="answering-controls">
+            <button id="btn-toggle-question" class="btn btn-ghost" onclick="togglePracticeQuestion()">Show Question</button>
+            <button id="btn-pause-scroll" class="btn btn-ghost" onclick="toggleScrollPause()">⏸ Pause</button>
+            <button class="btn btn-danger" onclick="stopAnswering()">■ Finish</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+
+    <!-- ══════════════════════════════════════════════════
+         VIEW 4 — RESULTS
+    ══════════════════════════════════════════════════ -->
+    <div id="view-results" class="hidden">
+      <div class="card">
+        <div class="card-title">Your Performance</div>
+        <div class="card-sub">Based on pace, fluency, and filler word usage.</div>
+
+        <!-- Score gauges -->
+        <div class="scores-grid">
+          <!-- Confidence -->
+          <div class="score-card">
+            <h4>Confidence</h4>
+            <div class="gauge-wrap">
+              <svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg">
+                <circle class="gauge-track" cx="40" cy="40" r="35"/>
+                <circle class="gauge-fill" id="gauge-conf" cx="40" cy="40" r="35"/>
+              </svg>
+              <span class="gauge-score" id="result-confidence">—</span>
+            </div>
+          </div>
+          <!-- Fluency -->
+          <div class="score-card">
+            <h4>Fluency</h4>
+            <div class="gauge-wrap">
+              <svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg">
+                <circle class="gauge-track" cx="40" cy="40" r="35"/>
+                <circle class="gauge-fill fluency" id="gauge-flu" cx="40" cy="40" r="35"/>
+              </svg>
+              <span class="gauge-score" id="result-fluency">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Stats -->
+        <div class="stats-row">
+          <div class="stat-chip">
+            <span class="stat-val" id="result-wpm">—</span>
+            <span class="stat-lbl">WPM</span>
+          </div>
+          <div class="stat-chip">
+            <span class="stat-val" id="result-fillers">—</span>
+            <span class="stat-lbl">Fillers</span>
+          </div>
+          <div class="stat-chip">
+            <span class="stat-val" id="result-pauses">—</span>
+            <span class="stat-lbl">Pauses</span>
+          </div>
+        </div>
+        <div class="stats-row" style="margin-bottom:16px;">
+          <div class="stat-chip">
+            <span class="stat-val" id="result-duration">—</span>
+            <span class="stat-lbl">Duration</span>
+          </div>
+          <div class="stat-chip" style="grid-column: span 2;">
+            <span class="stat-val" id="result-words">—</span>
+            <span class="stat-lbl">Words Spoken</span>
+          </div>
+        </div>
+
+        <!-- Notes -->
+        <label class="input-label" for="notes-input">Notes (optional)</label>
+        <textarea id="notes-input" class="notes-input" placeholder="Add interview notes, feedback, or reminders…"></textarea>
+
+        <!-- Actions -->
+        <div class="btn-row">
+          <button id="btn-save" class="btn btn-primary" onclick="saveInterview()">💾 Save Interview</button>
+          <button class="btn btn-ghost" onclick="newQuestion()">New Question</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════
+     SETTINGS MODAL
+══════════════════════════════════════════════════════════ -->
+<div id="settings-modal" class="modal-overlay settings-modal" style="display:none;">
+  <div class="stg-panel">
+    <div class="stg-header">
+      <span class="stg-title">⚙ Settings</span>
+      <button class="stg-close" onclick="toggleSettingsModal()">✕</button>
+    </div>
+
+    <!-- AI Model -->
+    <div class="stg-section">
+      <div class="stg-label">AI Model
+        <button class="stg-refresh-btn" onclick="runLLMHealthCheck()" title="Re-check model health">↺ Check</button>
+      </div>
+
+      <!-- Health status -->
+      <div id="stg-health-status" class="health-status-list">
+        <div class="health-row"><span class="health-name">Checking models…</span></div>
+      </div>
+
+      <div class="stg-provider-row">
+        <button id="stg-provider-openai"    class="stg-provider-btn" onclick="settingsSetProvider('openai')">
+          <span class="stg-provider-icon">🤖</span> OpenAI
+        </button>
+        <button id="stg-provider-deepseek"  class="stg-provider-btn" onclick="settingsSetProvider('deepseek')">
+          <span class="stg-provider-icon">🐋</span> DeepSeek
+        </button>
+      </div>
+
+      <div id="stg-model-row" class="stg-model-row">
+        <!-- Populated by JS based on chosen provider -->
+      </div>
+    </div>
+
+    <div class="stg-section">
+      <div class="stg-label">Theme</div>
+      <div class="stg-btn-group">
+        <button id="stg-theme-dark" class="stg-size-btn" onclick="settingsSetTheme('dark')">Dark</button>
+        <button id="stg-theme-light" class="stg-size-btn" onclick="settingsSetTheme('light')">Light</button>
+      </div>
+    </div>
+
+    <!-- Text Size -->
+    <div class="stg-section">
+      <div class="stg-label">Answer Text Size</div>
+      <div class="stg-btn-group">
+        <button id="stg-text-small"  class="stg-size-btn" onclick="settingsSetTextSize('small')">A<sup>s</sup> Small</button>
+        <button id="stg-text-medium" class="stg-size-btn stg-active" onclick="settingsSetTextSize('medium')">A Medium</button>
+        <button id="stg-text-large"  class="stg-size-btn" onclick="settingsSetTextSize('large')">A<sup>+</sup> Large</button>
+      </div>
+    </div>
+
+    <!-- Reading / Scroll Speed -->
+    <div class="stg-section">
+      <div class="stg-label">Reading Speed <span id="stg-scroll-label" class="stg-val-badge">Normal</span></div>
+      <input type="range" id="stg-scroll-speed" class="scroll-speed-input" min="1" max="5" value="3"
+        oninput="document.getElementById('stg-scroll-label').textContent = ['','Very Slow','Slow','Normal','Fast','Very Fast'][this.value]">
+    </div>
+
+    <!-- Silence Threshold -->
+    <div class="stg-section">
+      <div class="stg-label">Question Detection Pause <span id="stg-silence-label" class="stg-val-badge">3.0s</span></div>
+      <div class="stg-hint">Silence needed after a question before capturing it. Increase if the app triggers too early.</div>
+      <input type="range" id="stg-silence" min="1000" max="6000" step="250" value="3000"
+        oninput="document.getElementById('stg-silence-label').textContent = (this.value/1000).toFixed(1)+'s'">
+    </div>
+
+    <!-- Auto behaviours -->
+    <div class="stg-section">
+      <div class="stg-label">Automation</div>
+
+      <label class="stg-toggle-row">
+        <span class="stg-toggle-text">
+          <strong>Auto-finish Practice</strong>
+          <span class="stg-hint">When scrolling ends, automatically move to Results.</span>
+        </span>
+        <input type="checkbox" id="stg-auto-finish" class="stg-checkbox">
+      </label>
+
+      <label class="stg-toggle-row">
+        <span class="stg-toggle-text">
+          <strong>Auto-start next Question</strong>
+          <span class="stg-hint">After Results are shown, automatically start listening for the next question.</span>
+        </span>
+        <input type="checkbox" id="stg-auto-start" class="stg-checkbox">
+      </label>
+    </div>
+
+    <div class="stg-footer">
+      <button class="btn btn-ghost" onclick="toggleSettingsModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveSettingsFromModal()">Save Settings</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script src="{{ url_for('static', filename='app.js') }}?v=20260506c"></script>
+</body>
+</html>

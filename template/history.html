@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e17">
+  <title>Interview History — Interview Copilot</title>
+  <script>
+    (function() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('interviewai_settings') || '{}');
+        const theme = saved.themeMode === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = theme;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#eef4fb' : '#0b0e17');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <style>
+    .page-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 24px;
+    }
+    .page-header h1 {
+      font-family: var(--font-head); font-size: 22px; font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+    .interview-count {
+      font-size: 13px; color: var(--text-dim);
+      background: var(--bg-card2); border: 1px solid var(--border);
+      padding: 4px 12px; border-radius: 20px;
+    }
+    .search-row {
+      margin-bottom: 16px;
+    }
+    #search-input {
+      width: 100%;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      padding: 10px 14px;
+      color: var(--text);
+      font-family: var(--font-body);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    #search-input:focus { border-color: var(--teal); }
+    #search-input::placeholder { color: var(--text-dim); }
+  </style>
+</head>
+<body>
+<div id="app-wrapper">
+
+  <!-- ── Header ──────────────────────────────────────────── -->
+  <header>
+    <div class="header-brand">
+      <span class="brand-dot"></span>
+      Interview Copilot
+    </div>
+    <nav>
+      <a href="/">Interview</a>
+      <a href="/history" class="active">History</a>
+      <a href="#" onclick="toggleSettingsModal(); return false;">⚙ Settings</a>
+    </nav>
+  </header>
+
+  <!-- ── Main ────────────────────────────────────────────── -->
+  <main id="app-main">
+
+    <div class="page-header">
+      <h1>Interview History</h1>
+      <span class="interview-count">{{ interviews|length }} saved</span>
+    </div>
+
+    {% if interviews %}
+
+    <!-- Search -->
+    <div class="search-row">
+      <input
+        id="search-input"
+        type="text"
+        placeholder="🔍  Search questions…"
+        oninput="filterCards(this.value)"
+      >
+    </div>
+
+    <!-- Cards -->
+    <div id="interviews-list">
+      {% for iv in interviews %}
+      <div class="interview-card" data-id="{{ iv.id }}" data-question="{{ iv.question|lower }}">
+
+        <!-- Collapsed header -->
+        <div class="ic-header" onclick="toggleCard({{ iv.id }})">
+          <div class="ic-meta">
+            <div class="ic-date">
+              {{ iv.date[:16] if iv.date else '—' }}
+            </div>
+            <div class="ic-question">{{ iv.question }}</div>
+          </div>
+          <div class="ic-scores">
+            {% if iv.speech_analysis and iv.speech_analysis.confidence %}
+            <span class="score-pill conf">C {{ iv.speech_analysis.confidence }}%</span>
+            <span class="score-pill flu">F {{ iv.speech_analysis.fluency }}%</span>
+            {% endif %}
+          </div>
+          <div class="ic-expand-icon">⌄</div>
+        </div>
+
+        <!-- Expanded body -->
+        <div class="ic-body">
+
+          <!-- Question -->
+          <div class="ic-section-label">Question</div>
+          <p class="ic-question-full">{{ iv.question }}</p>
+
+          <!-- AI Answer -->
+          <div class="ic-section-label">AI-Generated Answer</div>
+          <div class="ic-answer-text">{{ iv.ai_answer }}</div>
+
+          {% if iv.llm_generation and (iv.llm_generation.total_tokens or iv.llm_generation.seconds) %}
+          <div class="ic-section-label">LLM Usage</div>
+          <div class="ic-stats">
+            {% if iv.llm_generation.source %}
+            <div class="ic-stat">Source: <span>{{ iv.llm_generation.source }}</span></div>
+            {% endif %}
+            {% if iv.llm_generation.seconds is not none %}
+            <div class="ic-stat">Response time: <span>{{ iv.llm_generation.seconds }}s</span></div>
+            {% endif %}
+            {% if iv.llm_generation.first_token_seconds is not none %}
+            <div class="ic-stat">First token: <span>{{ iv.llm_generation.first_token_seconds }}s</span></div>
+            {% endif %}
+            {% if iv.llm_generation.prompt_tokens %}
+            <div class="ic-stat">Prompt tokens: <span>{{ iv.llm_generation.prompt_tokens }}</span></div>
+            {% endif %}
+            {% if iv.llm_generation.answer_tokens %}
+            <div class="ic-stat">Answer tokens: <span>{{ iv.llm_generation.answer_tokens }}</span></div>
+            {% endif %}
+            {% if iv.llm_generation.total_tokens %}
+            <div class="ic-stat">Total tokens: <span>{{ iv.llm_generation.total_tokens }}</span></div>
+            {% endif %}
+            {% if iv.llm_generation.estimated_cost is not none %}
+            <div class="ic-stat">Estimated cost: <span>${{ '%.6f'|format(iv.llm_generation.estimated_cost|float) }}</span></div>
+            {% endif %}
+          </div>
+          {% endif %}
+
+          <!-- Speech Analysis -->
+          {% if iv.speech_analysis and iv.speech_analysis.confidence %}
+          <div class="ic-section-label">Speech Analysis</div>
+          <div class="ic-stats">
+            <div class="ic-stat">Confidence: <span>{{ iv.speech_analysis.confidence }}%</span></div>
+            <div class="ic-stat">Fluency: <span>{{ iv.speech_analysis.fluency }}%</span></div>
+            {% if iv.speech_analysis.wpm %}
+            <div class="ic-stat">WPM: <span>{{ iv.speech_analysis.wpm }}</span></div>
+            {% endif %}
+            {% if iv.speech_analysis.fillers is defined %}
+            <div class="ic-stat">Filler words: <span>{{ iv.speech_analysis.fillers }}</span></div>
+            {% endif %}
+            {% if iv.speech_analysis.pauses is defined %}
+            <div class="ic-stat">Pauses: <span>{{ iv.speech_analysis.pauses }}</span></div>
+            {% endif %}
+            {% if iv.speech_analysis.totalWords %}
+            <div class="ic-stat">Words spoken: <span>{{ iv.speech_analysis.totalWords }}</span></div>
+            {% endif %}
+          </div>
+          {% endif %}
+
+          <!-- Duration -->
+          {% if iv.duration %}
+          <div class="ic-section-label" style="margin-top:10px;">Duration</div>
+          <p class="ic-stat">
+            <span>
+              {% set m = (iv.duration // 60)|int %}
+              {% set s = (iv.duration % 60)|int %}
+              {{ m }}:{{ '%02d'|format(s) }}
+            </span>
+          </p>
+          {% endif %}
+
+          <!-- Notes -->
+          {% if iv.notes %}
+          <div class="ic-section-label">Notes</div>
+          <p class="ic-notes">{{ iv.notes }}</p>
+          {% endif %}
+
+          <!-- Delete -->
+          <div class="ic-actions">
+            <button
+              class="btn btn-danger"
+              style="padding:8px 16px; font-size:13px;"
+              onclick="deleteInterview({{ iv.id }})"
+            >
+              🗑 Delete
+            </button>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    {% else %}
+    <div class="empty-state">
+      <div class="big">🎙</div>
+      <p>No interviews saved yet.</p>
+      <p style="margin-top:8px; font-size:13px;">Complete an interview and save your results to see them here.</p>
+      <a href="/" class="btn btn-primary" style="margin-top:24px; display:inline-flex;">Start Practicing</a>
+    </div>
+    {% endif %}
+
+  </main>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════
+     SETTINGS MODAL
+══════════════════════════════════════════════════════════ -->
+<div id="settings-modal" class="modal-overlay settings-modal" style="display:none;">
+  <div class="stg-panel">
+    <div class="stg-header">
+      <span class="stg-title">⚙ Settings</span>
+      <button class="stg-close" onclick="toggleSettingsModal()">✕</button>
+    </div>
+
+    <div class="stg-section">
+      <div class="stg-label">AI Model</div>
+      <div class="stg-provider-row">
+        <button id="stg-provider-openai"   class="stg-provider-btn" onclick="settingsSetProvider('openai')">
+          <span class="stg-provider-icon">🤖</span> OpenAI
+        </button>
+        <button id="stg-provider-deepseek" class="stg-provider-btn" onclick="settingsSetProvider('deepseek')">
+          <span class="stg-provider-icon">🐋</span> DeepSeek
+        </button>
+      </div>
+      <div id="stg-model-row" class="stg-model-row"></div>
+    </div>
+
+    <div class="stg-section">
+      <div class="stg-label">Theme</div>
+      <div class="stg-btn-group">
+        <button id="stg-theme-dark" class="stg-size-btn" onclick="settingsSetTheme('dark')">Dark</button>
+        <button id="stg-theme-light" class="stg-size-btn" onclick="settingsSetTheme('light')">Light</button>
+      </div>
+    </div>
+
+    <div class="stg-section">
+      <div class="stg-label">Answer Text Size</div>
+      <div class="stg-btn-group">
+        <button id="stg-text-small"  class="stg-size-btn" onclick="settingsSetTextSize('small')">A<sup>s</sup> Small</button>
+        <button id="stg-text-medium" class="stg-size-btn stg-active" onclick="settingsSetTextSize('medium')">A Medium</button>
+        <button id="stg-text-large"  class="stg-size-btn" onclick="settingsSetTextSize('large')">A<sup>+</sup> Large</button>
+      </div>
+    </div>
+
+    <div class="stg-section">
+      <div class="stg-label">Reading Speed <span id="stg-scroll-label" class="stg-val-badge">Normal</span></div>
+      <input type="range" id="stg-scroll-speed" class="scroll-speed-input" min="1" max="5" value="3"
+        oninput="document.getElementById('stg-scroll-label').textContent = ['','Very Slow','Slow','Normal','Fast','Very Fast'][this.value]">
+    </div>
+
+    <div class="stg-section">
+      <div class="stg-label">Question Detection Pause <span id="stg-silence-label" class="stg-val-badge">3.0s</span></div>
+      <div class="stg-hint">Silence needed after a question before capturing it.</div>
+      <input type="range" id="stg-silence" min="1000" max="6000" step="250" value="3000"
+        oninput="document.getElementById('stg-silence-label').textContent = (this.value/1000).toFixed(1)+'s'">
+    </div>
+
+    <div class="stg-section">
+      <div class="stg-label">Automation</div>
+      <label class="stg-toggle-row">
+        <span class="stg-toggle-text">
+          <strong>Auto-finish Practice</strong>
+          <span class="stg-hint">Auto-move to Results when scrolling ends.</span>
+        </span>
+        <input type="checkbox" id="stg-auto-finish" class="stg-checkbox">
+      </label>
+      <label class="stg-toggle-row">
+        <span class="stg-toggle-text">
+          <strong>Auto-start next Question</strong>
+          <span class="stg-hint">After Results, auto-start listening for next question.</span>
+        </span>
+        <input type="checkbox" id="stg-auto-start" class="stg-checkbox">
+      </label>
+    </div>
+
+    <div class="stg-footer">
+      <button class="btn btn-ghost" onclick="toggleSettingsModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveSettingsFromModal()">Save Settings</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="{{ url_for('static', filename='app.js') }}?v=20260506c"></script>
+<script>
+function filterCards(query) {
+  const q = query.toLowerCase().trim();
+  document.querySelectorAll('.interview-card').forEach(card => {
+    const question = card.dataset.question || '';
+    card.style.display = (!q || question.includes(q)) ? '' : 'none';
+  });
+}
+</script>
+</body>
+</html>
