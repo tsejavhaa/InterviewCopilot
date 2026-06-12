@@ -45,6 +45,11 @@ prepared_answer_inflight = set()
 openai_client   = None
 deepseek_client = None
 
+# System prompt cache keyed on profile version
+_profile_version = 0
+_cached_prompt = None
+_cached_prompt_version = -1
+
 # ── LLM provider config ───────────────────────────────────────
 # Switched at runtime via POST /api/llm-config (no restart needed).
 # Defaults: DeepSeek flash. Set env LLM_PROVIDER=openai to override.
@@ -86,6 +91,8 @@ def _write_log(payload: dict):
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    conn.execute('PRAGMA journal_mode=WAL')
+    conn.execute('PRAGMA foreign_keys=ON')
     return conn
 
 
@@ -143,7 +150,7 @@ def migrate_db():
 
 def load_profile():
     """Load user profile from database into memory cache"""
-    global user_profile
+    global user_profile, _profile_version, _cached_prompt_version
     conn = get_db()
     row = conn.execute('SELECT * FROM user_profile WHERE id = 1').fetchone()
     if row:
@@ -153,6 +160,8 @@ def load_profile():
         user_profile['projects'] = row['projects'] or ''
         user_profile['job_context'] = row['job_context'] or ''
         user_profile['context'] = row['context'] or ''
+        _profile_version += 1
+        _cached_prompt_version = -1  # invalidate cache
     conn.close()
 
 
@@ -337,6 +346,15 @@ def _generate_answer_non_streaming(
 
 def build_system_prompt(job_context=''):
     """Build system prompt. Output must be fully speakable — no markdown."""
+    global _cached_prompt, _cached_prompt_version
+
+    if not job_context:
+        job_context = user_profile.get('job_context', '')
+
+    # Use cache when profile hasn't changed and job_context matches
+    if _cached_prompt_version == _profile_version:
+        return _cached_prompt
+
     profile = user_profile
 
     prompt = """You are an expert interview coach. Generate a spoken practice answer the candidate will read aloud.
@@ -455,12 +473,13 @@ SENTENCE RULES:
 Open with your strongest sentence. Close with a brief takeaway or result.
 Output only the spoken answer. No labels, no preamble, no explanation."""
 
+    _cached_prompt = prompt
+    _cached_prompt_version = _profile_version
     return prompt
 
 
 @app.route('/')
 def index():
-    load_profile()
     return render_template('index.html', profile=user_profile)
 
 
@@ -494,7 +513,7 @@ def history():
 
 @app.route('/api/profile', methods=['GET', 'POST'])
 def manage_profile():
-    global user_profile
+    global user_profile, _profile_version, _cached_prompt_version
     
     if request.method == 'GET':
         return jsonify({'success': True, 'profile': user_profile})
@@ -510,6 +529,8 @@ def manage_profile():
         user_profile['projects'] = data.get('projects', '').strip()
         user_profile['job_context'] = data.get('job_context', '').strip()
         user_profile['context'] = data.get('context', '').strip()
+        _profile_version += 1
+        _cached_prompt_version = -1  # invalidate cache
         
         # Save to database
         conn = get_db()

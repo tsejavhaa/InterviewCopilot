@@ -1167,7 +1167,9 @@ async function generateAndPractice(questionOverride = null) {
   const overlay = $('practice-loading-overlay');
   if (overlay) overlay.classList.add('hidden');
 
-  // Blinking cursor while generating
+  // Use a persistent TextNode + cursor span to avoid DOM thrashing on each chunk
+  const textNode = document.createTextNode('');
+  textEl.appendChild(textNode);
   const cursor = document.createElement('span');
   cursor.id          = 'gen-cursor';
   cursor.textContent = '▋';
@@ -1259,18 +1261,10 @@ async function generateAndPractice(questionOverride = null) {
 
         if (data.content) {
           fullAnswer += data.content;
-          // Typewriter: remove cursor, update text, re-add cursor AT THE END
-          // Keep scrollTop = 0 so the user can READ from the top as text appears.
-          // Text grows downward into view — nothing scrolls away.
-          const c = $('gen-cursor');
-          if (c) c.remove();
-          textEl.textContent = fullAnswer;
-          const newCursor = document.createElement('span');
-          newCursor.id            = 'gen-cursor';
-          newCursor.textContent   = '▋';
-          newCursor.style.cssText = 'opacity:1;animation:blink 0.8s step-end infinite;color:var(--teal);';
-          textEl.appendChild(newCursor);
-          // DO NOT touch readingZone.scrollTop — let user see from the top
+          // Update TextNode in-place — no DOM allocation or layout thrashing
+          textNode.nodeValue = fullAnswer;
+          // Ensure cursor remains the last child (textContent would destroy it)
+          if (cursor.parentNode !== textEl) textEl.appendChild(cursor);
         }
         if (data.done) {
           currentAnswer   = data.full_answer || fullAnswer;
@@ -1285,9 +1279,8 @@ async function generateAndPractice(questionOverride = null) {
     if (sessionId !== generationSessionId) return;
 
     // Remove cursor, set clean final text, scroll to top
-    const c = $('gen-cursor');
-    if (c) c.remove();
-    if (currentAnswer) textEl.textContent = currentAnswer;
+    if (cursor.parentNode) cursor.parentNode.removeChild(cursor);
+    if (currentAnswer) textNode.nodeValue = currentAnswer;
     readingZone.scrollTop = 0;
 
     currentState = STATE.ANSWERING;
@@ -1298,8 +1291,7 @@ async function generateAndPractice(questionOverride = null) {
 
   } catch (e) {
     if (sessionId !== generationSessionId) return;
-    const c = $('gen-cursor');
-    if (c) c.remove();
+    if (cursor.parentNode) cursor.parentNode.removeChild(cursor);
     if (textEl) textEl.textContent = '';
     // Reset button unconditionally so user can retry manually
     const genBtnErr = $('btn-generate');
@@ -1361,6 +1353,7 @@ function getScrollSpeed() {
 
 function beginAutoScroll() {
   cancelAnimationFrame(scrollRAF);
+  scrollRAF = null;
   clearInterval(scrollInterval);
   scrollInterval = null;
 
@@ -1374,6 +1367,8 @@ function beginAutoScroll() {
       const retries = Number(zone.dataset.scrollRetry || '0');
       if (retries < 6) {
         zone.dataset.scrollRetry = String(retries + 1);
+        cancelAnimationFrame(scrollRAF);
+        scrollRAF = null;
         setTimeout(() => beginAutoScroll(), 120);
         return;
       }
@@ -1410,12 +1405,12 @@ function beginAutoScroll() {
   // If the user scrolls AHEAD of the auto-scroll, we don't move them
   // backward — the animation just catches up from autoScrollPos.
 
-  let autoScrollPos  = zone.scrollTop;  // start where the zone currently is
+  let autoScrollPos  = zone.scrollTop;
   let lastTickAt     = performance.now();
 
   function finishScroll() {
-    clearInterval(scrollInterval);
-    scrollInterval = null;
+    cancelAnimationFrame(scrollRAF);
+    scrollRAF = null;
     console.log('[Scroll] Auto-scroll complete');
     _scrollFinished = true;
     if (practicePlaybackStarted) {
@@ -1425,33 +1420,36 @@ function beginAutoScroll() {
     }
   }
 
-  scrollInterval = setInterval(() => {
+  function scrollTick(now) {
     if (currentState !== STATE.ANSWERING) {
-      clearInterval(scrollInterval);
-      scrollInterval = null;
+      cancelAnimationFrame(scrollRAF);
+      scrollRAF = null;
       return;
     }
-    const now = performance.now();
     const delta = Math.max(16, now - lastTickAt);
     lastTickAt = now;
 
-    if (scrollPaused) return;
+    if (!scrollPaused) {
+      autoScrollPos = Math.min(autoScrollPos + pxPerMs * delta, totalScroll);
 
-    autoScrollPos = Math.min(autoScrollPos + pxPerMs * delta, totalScroll);
+      if (zone.scrollTop < autoScrollPos) {
+        zone.scrollTo({ top: autoScrollPos, behavior: 'auto' });
+      }
 
-    if (zone.scrollTop < autoScrollPos) {
-      zone.scrollTo({ top: autoScrollPos, behavior: 'auto' });
-    }
-
-    const progressBar = $('scroll-progress');
-    if (progressBar) {
-      progressBar.style.width = ((autoScrollPos / totalScroll) * 100) + '%';
+      const progressBar = $('scroll-progress');
+      if (progressBar) {
+        progressBar.style.width = ((autoScrollPos / totalScroll) * 100) + '%';
+      }
     }
 
     if (autoScrollPos >= totalScroll) {
       finishScroll();
+    } else {
+      scrollRAF = requestAnimationFrame(scrollTick);
     }
-  }, 32);
+  }
+
+  scrollRAF = requestAnimationFrame(scrollTick);
 }
 
 function easeInOutSine(t) {
@@ -1667,6 +1665,7 @@ function stopAnswering() {
   _autoScrollFallbackTimer = null;
 
   cancelAnimationFrame(scrollRAF);
+  scrollRAF = null;
   clearInterval(scrollInterval);
   scrollInterval = null;
   stopAnswerRecognition();
@@ -2003,7 +2002,8 @@ function newQuestion() {
   syncWakeLock(); syncUI();
 
   cancelAnimationFrame(scrollRAF);
-  clearInterval(scrollInterval);  // Added this line
+  scrollRAF = null;
+  clearInterval(scrollInterval);
   scrollInterval = null;
   stopAnswerRecognition();
 

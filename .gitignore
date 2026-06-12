@@ -112,3 +112,8 @@ npm-debug.log
 # Environment variables
 .env.local
 .env.*.local
+
+# SQLite database files (transient + binary)
+interviews.db
+interviews.db-shm
+interviews.db-wal
